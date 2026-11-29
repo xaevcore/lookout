@@ -225,6 +225,9 @@
     mediaUp = false;
     authed = false;
     lastBytes = 0;
+    stallReads = noFrameReads = 0;
+    lastDecoded = null;
+    lastTime = -1;
     rtt = null;
   }
 
@@ -425,10 +428,13 @@
     var pc = call && call.peerConnection;
     if (!pc || !pc.getStats) return;
     pc.getStats().then(function (rep) {
-      var bytes = 0, pairId = null, w = 0, h = 0;
+      var bytes = 0, pairId = null, w = 0, h = 0, decoded = null;
       rep.forEach(function (s) {
         if (s.type === 'inbound-rtp' || s.type === 'outbound-rtp') bytes += (s.type === 'inbound-rtp' ? s.bytesReceived : s.bytesSent) || 0;
-        if (s.type === 'inbound-rtp' && (s.kind === 'video' || s.mediaType === 'video')) { w = s.frameWidth || 0; h = s.frameHeight || 0; }
+        if (s.type === 'inbound-rtp' && (s.kind === 'video' || s.mediaType === 'video')) {
+          w = s.frameWidth || 0; h = s.frameHeight || 0;
+          if (typeof s.framesDecoded === 'number') decoded = s.framesDecoded;
+        }
         if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
       });
       if (!pairId) rep.forEach(function (s) { if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected)) pairId = s.id; });
@@ -442,7 +448,36 @@
       lastBytes = bytes;
       frameSize = w && h ? w + '×' + h : '';
       renderStats();
+      checkStall(decoded);
     }).catch(function () {});
+  }
+
+  // Frozen-picture watchdog (runs every stats read, ~2 s).
+  // Frames arriving but the picture not moving → re-attach the stream to the player.
+  // No frames arriving at all for ~14 s → reconnect.
+  var stallReads = 0, noFrameReads = 0, lastDecoded = null, lastTime = -1;
+  function checkStall(decoded) {
+    var v = $('#video');
+    if (!mediaUp || document.visibilityState !== 'visible') { stallReads = noFrameReads = 0; lastDecoded = null; lastTime = -1; return; }
+    var gotFrames = decoded == null || lastDecoded == null || decoded > lastDecoded;
+    lastDecoded = decoded;
+    noFrameReads = gotFrames ? 0 : noFrameReads + 1;
+    if (noFrameReads >= 7) { noFrameReads = 0; console.warn('[watchdog] no video frames, reconnecting'); fail('lost'); return; }
+    var t = v.currentTime;
+    var frozen = gotFrames && (v.paused || t === lastTime);
+    lastTime = t;
+    stallReads = frozen ? stallReads + 1 : 0;
+    if (stallReads === 2) {
+      console.warn('[watchdog] picture frozen, re-attaching');
+      var s = v.srcObject;
+      v.srcObject = null;
+      v.srcObject = s;
+      kickVideo();
+    } else if (stallReads >= 5) {
+      stallReads = 0;
+      console.warn('[watchdog] still frozen, reconnecting');
+      fail('lost');
+    }
   }
 
   // =====================================================================
@@ -695,15 +730,40 @@
       setPseudo(true);
     }
   }
-  document.addEventListener('fullscreenchange', function () {
-    if (!document.fullscreenElement) { try { screen.orientation.unlock(); } catch (e) {} }
-  });
+  // Phones often pause the <video> when leaving fullscreen, rotating, or closing
+  // iPhone's native player. The stream is still alive, so just start playback again.
+  function kickVideo() {
+    var v = $('#video');
+    if (!mediaUp || !v.srcObject) return;
+    if (v.paused || v.ended) {
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {
+        // Autoplay with sound can be refused outside a tap; fall back to muted.
+        v.muted = true; soundOn = false; renderDock();
+        v.play().catch(function () {});
+      });
+    }
+  }
+  function kickSoon() { setTimeout(kickVideo, 250); setTimeout(kickVideo, 1200); }
+  function onFsChange() {
+    if (!(document.fullscreenElement || document.webkitFullscreenElement)) {
+      try { screen.orientation.unlock(); } catch (e) {}
+    }
+    kickSoon();
+  }
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
+  $('#video').addEventListener('webkitendfullscreen', kickSoon);
+  $('#video').addEventListener('pause', function () { if (mediaUp) kickSoon(); });
+  window.addEventListener('orientationchange', kickSoon);
+  window.addEventListener('pageshow', kickSoon);
   $('#btnFull').addEventListener('click', toggleFull);
   $('#video').addEventListener('dblclick', toggleFull);
 
   // Reconnect fast when the phone comes back from the background or the network changes.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && cur && !mediaUp) { retryCount = 0; connect(); }
+    if (document.visibilityState !== 'visible' || !cur) return;
+    if (!mediaUp) { retryCount = 0; connect(); } else { stallReads = 0; kickSoon(); }
   });
   window.addEventListener('online', function () { if (cur && !mediaUp) { retryCount = 0; connect(); } });
 
