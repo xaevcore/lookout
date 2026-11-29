@@ -254,7 +254,8 @@
       conn = c;
       c.on('data', function (d) { if (g === gen) onData(d); });
       c.on('close', function () { if (g === gen) fail('lost'); });
-      c.on('error', function () { if (g === gen) fail('lost'); });
+      // Per-message errors shouldn't kill the stream; a real drop shows up as close or a ping timeout.
+      c.on('error', function (e) { console.warn('[conn]', e && e.type, e && e.message); });
     });
     p.on('call', function (incoming) {
       if (g !== gen) return;
@@ -656,16 +657,42 @@
     location.hash = '';
   });
 
-  function toggleFull() {
-    var st = $('#stage');
-    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-    if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
-    var req = st.requestFullscreen || st.webkitRequestFullscreen;
-    if (!req) return;
-    var p = req.call(st);
-    var lock = function () { try { screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} };
-    if (p && p.then) p.then(lock).catch(function () {}); else lock();
+  // Real fullscreen where the browser allows it; iPhone uses the native video player;
+  // anything else gets a CSS full-window mode so the button always does something.
+  function lockLandscape() { try { screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} }
+  function setPseudo(on) {
+    $('#stage').classList.toggle('pseudo-full', on);
+    document.body.style.overflow = on ? 'hidden' : '';
+    if (on) lockLandscape();
   }
+  function toggleFull() {
+    var st = $('#stage'), v = $('#video');
+    if (st.classList.contains('pseudo-full')) { setPseudo(false); return; }
+    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      try { exit.call(document); } catch (e) {}
+      try { screen.orientation.unlock(); } catch (e) {}
+      return;
+    }
+    var req = st.requestFullscreen || st.webkitRequestFullscreen;
+    if (req) {
+      try {
+        var p = req.call(st);
+        if (p && p.then) { p.then(lockLandscape).catch(function () { fallback(); }); return; }
+        lockLandscape();
+        return;
+      } catch (e) {}
+    }
+    fallback();
+    function fallback() {
+      if (v.webkitEnterFullscreen && !req) { try { v.webkitEnterFullscreen(); return; } catch (e) {} }
+      setPseudo(true);
+    }
+  }
+  document.addEventListener('fullscreenchange', function () {
+    if (!document.fullscreenElement) { try { screen.orientation.unlock(); } catch (e) {} }
+  });
   $('#btnFull').addEventListener('click', toggleFull);
   $('#video').addEventListener('dblclick', toggleFull);
 

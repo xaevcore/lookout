@@ -533,12 +533,18 @@
     conn.on('open', function () { safeSend(conn, { t: 'challenge', nonce: v.nonce, name: cfg.name }); });
     conn.on('data', function (d) { v.lastSeen = Date.now(); handleData(v, d); });
     conn.on('close', function () { dropViewer(v); });
-    conn.on('error', function () { dropViewer(v); });
+    // Data-channel errors are usually per-message; only a close ends the session.
+    conn.on('error', function (e) { console.warn('[conn]', e && e.type, e && e.message); });
     setTimeout(function () { if (!v.authed && viewers[v.id] === v) dropViewer(v); }, 45000);
   }
 
   function safeSend(conn, msg) {
-    try { if (conn && conn.open) conn.send(msg); } catch (e) {}
+    try {
+      if (!conn || !conn.open) return;
+      // Oversized JSON makes PeerJS raise an error on the connection, so never send one.
+      if (JSON.stringify(msg).length > 15000) { console.warn('[send] message too big, skipped', msg.t); return; }
+      conn.send(msg);
+    } catch (e) {}
   }
   function eachViewer(fn, includeUnauthed) {
     Object.keys(viewers).forEach(function (k) {
@@ -757,13 +763,24 @@
     x.fillStyle = '#fff';
     x.textBaseline = 'middle';
     x.fillText(label, fs * 1.2, h - fs * 1.5);
-    var tc = document.createElement('canvas');
-    tc.width = 320; tc.height = Math.round(320 * h / w);
-    tc.getContext('2d').drawImage(c, 0, 0, tc.width, tc.height);
-    var thumb = tc.toDataURL('image/jpeg', 0.7);
+    var thumb = makeThumb(c, w, h);
     return new Promise(function (res) {
       c.toBlob(function (b) { res({ blob: b, thumb: thumb }); }, 'image/jpeg', 0.85);
     });
+  }
+
+  // PeerJS JSON messages must stay under ~16 KB, so shrink the thumbnail until it fits.
+  function makeThumb(src, w, h) {
+    var tries = [[320, 0.6], [256, 0.5], [208, 0.45], [160, 0.4], [128, 0.35]], out = '';
+    for (var i = 0; i < tries.length; i++) {
+      var tc = document.createElement('canvas');
+      tc.width = tries[i][0];
+      tc.height = Math.round(tries[i][0] * h / w);
+      tc.getContext('2d').drawImage(src, 0, 0, tc.width, tc.height);
+      out = tc.toDataURL('image/jpeg', tries[i][1]);
+      if (out.length < 12000) return out;
+    }
+    return out.length < 14000 ? out : '';
   }
 
   // =====================================================================
@@ -933,6 +950,13 @@
   }
   $('#dim').addEventListener('click', dimOff);
   $('#btnDim').addEventListener('click', function () { goFullscreen(); dimOn(); });
+  $('#btnCamFull').addEventListener('click', function () {
+    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) { var ex = document.exitFullscreen || document.webkitExitFullscreen; try { ex.call(document); } catch (e) {} return; }
+    var el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) { L.toast('Add Lookout to your home screen for full screen'); return; }
+    try { var p = req.call(el); if (p && p.catch) p.catch(function () { L.toast('Full screen was blocked'); }); } catch (e) {}
+  });
   document.addEventListener('pointerdown', function () { if ($('#dim').hidden) resetIdle(); }, true);
 
   // =====================================================================
@@ -1038,5 +1062,5 @@
   if (!cfg || !/^\d{4,8}$/.test(cfg.pin)) showSetup();
   else startAll();
 
-  window.__lookoutCam = { state: state, viewers: viewers, events: events, cfg: function () { return cfg; } };
+  window.__lookoutCam = { state: state, viewers: viewers, events: events, makeThumb: makeThumb, cfg: function () { return cfg; } };
 })();
