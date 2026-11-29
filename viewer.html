@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>Lookout</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ================= CAMERA LIST ================= -->
+<main class="app" id="listView" hidden>
+  <div class="topbar">
+    <a class="icon-btn plain" href="index.html" aria-label="Home" data-icon="back"></a>
+    <span class="title grow">Cameras</span>
+    <button class="icon-btn" id="btnAdd" aria-label="Add camera" data-icon="plus"></button>
+  </div>
+
+  <section class="card" id="camList"></section>
+
+  <section class="card" id="emptyState" hidden>
+    <span class="h3">Add your first camera</span>
+    <ol class="steps">
+      <li>On the old phone, open Lookout and choose <b>Use this phone as the camera</b>.</li>
+      <li>Tap <b>Pair a phone</b> to show a QR code.</li>
+      <li>Scan it with this phone's camera app, then enter the PIN.</li>
+    </ol>
+    <button class="btn ghost block" id="btnAddEmpty">Paste a pairing link instead</button>
+  </section>
+
+  <p class="tiny faint" style="text-align:center" id="usageLine"></p>
+</main>
+
+<!-- ================= LIVE ================= -->
+<main class="app" id="liveView" hidden>
+  <div class="topbar">
+    <button class="icon-btn plain" id="btnBack" aria-label="Back" data-icon="back"></button>
+    <span class="title grow truncate" id="liveName">Camera</span>
+    <span class="pill" id="livePill"><span class="dot" id="liveDot"></span><span id="liveText">Connecting</span></span>
+  </div>
+
+  <div class="stage" id="stage">
+    <video id="video" playsinline autoplay muted></video>
+    <div class="corner tl"><span class="glass-chip mono" id="stageClock">--:--:--</span></div>
+    <div class="corner tr"><button class="glass-btn" id="btnFull" aria-label="Full screen" data-icon="full" data-size="18"></button></div>
+    <div class="corner bl"><span class="glass-chip" id="motionFlash" hidden style="background:rgba(248,113,113,0.85)"><span data-icon="motion" data-size="14"></span>Motion detected</span></div>
+    <div class="corner br"><span class="glass-chip" id="talkFlash" hidden style="background:rgba(248,113,113,0.85)"><span data-icon="mic" data-size="14"></span>You're live on the speaker</span></div>
+    <div class="overlay" id="overlay">
+      <span class="spinner" id="ovSpin"></span>
+      <span class="h3" id="ovTitle">Connecting…</span>
+      <span class="small muted" id="ovText" style="max-width:320px"></span>
+      <div class="row-8" id="ovBtns">
+        <button class="btn sm primary" id="btnRetry" hidden>Retry now</button>
+        <button class="btn sm ghost" id="btnEnterPin" hidden>Enter PIN</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row-8 wrap" id="statRow">
+    <span class="pill" id="stPath">—</span>
+    <span class="pill tnum" id="stRtt" hidden></span>
+    <span class="pill tnum" id="stData"></span>
+    <span class="pill tnum" id="stBat" hidden></span>
+  </div>
+
+  <div class="dock">
+    <button class="ctl" id="cSound"><span id="cSoundIco"></span><span id="cSoundLbl">Sound</span></button>
+    <button class="ctl" id="cTalk"><span data-icon="mic"></span><span id="cTalkLbl">Talk</span></button>
+    <button class="ctl" id="cSnap"><span data-icon="snap"></span><span>Photo</span></button>
+    <button class="ctl" id="cFlip"><span data-icon="flip"></span><span>Flip</span></button>
+    <button class="ctl" id="cTorch"><span data-icon="torch"></span><span>Light</span></button>
+  </div>
+
+  <section class="card">
+    <div class="row between">
+      <span class="stack-4">
+        <span class="h3">Motion detection</span>
+        <span class="small muted" id="motionSub">—</span>
+      </span>
+      <label class="switch"><input type="checkbox" id="armSw"><span class="track"></span></label>
+    </div>
+    <div class="field" id="sensWrap">
+      <div class="row between"><span class="label">Sensitivity</span><span class="label tnum" id="sensVal">5</span></div>
+      <input type="range" id="sens" min="1" max="10" step="1" value="5">
+    </div>
+  </section>
+
+  <section class="stack-8" id="eventsWrap" hidden>
+    <div class="row between"><span class="eyebrow">Recent motion</span><span class="tiny faint" id="eventsCount"></span></div>
+    <div class="strip" id="events"></div>
+  </section>
+
+  <section class="card">
+    <div class="field">
+      <span class="h3">Video quality</span>
+      <div class="segmented" id="qualSeg">
+        <button type="button" data-q="low">Low</button>
+        <button type="button" data-q="med">Medium</button>
+        <button type="button" data-q="high">High</button>
+      </div>
+      <span class="hint" id="qualHint"></span>
+    </div>
+    <div class="field" id="zoomWrap" hidden>
+      <div class="row between"><span class="label">Zoom</span><span class="label tnum" id="zoomVal">1×</span></div>
+      <input type="range" id="zoom" min="1" max="4" step="0.1" value="1">
+    </div>
+  </section>
+
+  <section class="card tight">
+    <div class="list">
+      <button class="list-row" id="btnTgSnap" hidden style="width:100%;text-align:left">
+        <span class="icon-tile" data-icon="send"></span>
+        <span class="grow stack-4"><span class="body">Save a photo to Telegram</span><span class="small muted">Keeps a copy in your bot chat</span></span>
+      </button>
+      <button class="list-row" id="btnForgetPin" style="width:100%;text-align:left">
+        <span class="icon-tile" data-icon="lock"></span>
+        <span class="grow stack-4"><span class="body">Forget PIN on this phone</span><span class="small muted">You'll be asked again next time</span></span>
+      </button>
+      <button class="list-row" id="btnRemove" style="width:100%;text-align:left;color:var(--danger)">
+        <span class="icon-tile" data-icon="trash" style="color:var(--danger)"></span>
+        <span class="grow body">Remove camera</span>
+      </button>
+    </div>
+  </section>
+</main>
+
+<!-- PIN sheet -->
+<div class="sheet" id="pinSheet" hidden>
+  <div class="sheet-backdrop"></div>
+  <div class="sheet-panel">
+    <div class="stack-4">
+      <span class="title">Enter PIN</span>
+      <span class="small muted" id="pinFor">The PIN you set on the camera phone.</span>
+    </div>
+    <input id="pinInput" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="••••">
+    <span class="error" id="pinErr"></span>
+    <div class="row between">
+      <span class="body">Remember on this phone</span>
+      <label class="switch"><input type="checkbox" id="pinRemember" checked><span class="track"></span></label>
+    </div>
+    <div class="row-8">
+      <button class="btn ghost grow" id="pinCancel">Cancel</button>
+      <button class="btn primary grow" id="pinOk">Connect</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add camera sheet -->
+<div class="sheet" id="addSheet" hidden>
+  <div class="sheet-backdrop" data-close="addSheet"></div>
+  <div class="sheet-panel">
+    <div class="row between">
+      <span class="title">Add a camera</span>
+      <button class="icon-btn" data-close="addSheet" aria-label="Close" data-icon="close"></button>
+    </div>
+    <p class="small muted">Easiest: on the camera phone tap <b style="color:var(--text);font-weight:500">Pair a phone</b> and scan the QR with this phone's camera app. Or paste the pairing link here.</p>
+    <textarea id="addLink" placeholder="https://…/viewer.html#pair=…" style="min-height:80px"></textarea>
+    <span class="error" id="addErr"></span>
+    <button class="btn primary block" id="addOk">Add camera</button>
+  </div>
+</div>
+
+<!-- Event viewer -->
+<div class="sheet" id="evSheet" hidden>
+  <div class="sheet-backdrop" data-close="evSheet"></div>
+  <div class="sheet-panel">
+    <div class="row between">
+      <span class="stack-4"><span class="title">Motion</span><span class="small muted tnum" id="evTime"></span></span>
+      <button class="icon-btn" data-close="evSheet" aria-label="Close" data-icon="close"></button>
+    </div>
+    <img id="evImg" alt="Motion snapshot" style="width:100%;border-radius:var(--r-md);background:var(--surface-2)">
+    <button class="btn ghost block" id="evSave">Save image</button>
+  </div>
+</div>
+
+<script src="lib/peerjs.min.js"></script>
+<script src="js/common.js"></script>
+<script src="js/viewer.js"></script>
+</body>
+</html>

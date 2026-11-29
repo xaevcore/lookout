@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>Lookout Camera</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ================= SETUP ================= -->
+<main class="app" id="setupView" hidden>
+  <div class="topbar">
+    <a class="icon-btn plain" href="index.html" aria-label="Back" data-icon="back"></a>
+    <span class="title grow">Camera setup</span>
+  </div>
+
+  <section class="card">
+    <span class="eyebrow">This phone</span>
+    <div class="checks" id="checks"></div>
+  </section>
+
+  <section class="card">
+    <div class="field">
+      <label class="label" for="fName">Camera name</label>
+      <input id="fName" type="text" maxlength="32" placeholder="Living room" autocomplete="off">
+    </div>
+    <div class="field">
+      <label class="label" for="fPin">Viewer PIN</label>
+      <input id="fPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="4 to 8 digits" autocomplete="new-password">
+      <span class="hint">You'll type this once on your main phone. It never leaves your phones.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <details class="more" id="tgDetails">
+      <summary>
+        <span class="stack-4">
+          <span class="h3">Telegram alerts</span>
+          <span class="small muted" id="tgSummary">Get a photo when motion is detected</span>
+        </span>
+        <span class="chev" data-icon="chevron"></span>
+      </summary>
+      <div class="stack" style="margin-top:16px">
+        <ol class="steps">
+          <li>In Telegram, open <b>@BotFather</b>, send <b>/newbot</b> and follow the steps.</li>
+          <li>Paste the <b>bot token</b> it gives you below.</li>
+          <li>Open your new bot, tap <b>Start</b>, then tap <b>Find my chat</b> here.</li>
+        </ol>
+        <div class="field">
+          <label class="label" for="fTgToken">Bot token</label>
+          <input id="fTgToken" type="password" placeholder="123456789:AA…" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label class="label" for="fTgChat">Chat ID</label>
+          <div class="row-8">
+            <input id="fTgChat" type="text" inputmode="numeric" placeholder="Tap Find my chat" autocomplete="off" class="grow">
+            <button class="btn sm ghost" id="btnFindChat" type="button">Find my chat</button>
+          </div>
+        </div>
+        <div class="row-8">
+          <button class="btn sm ghost" id="btnTgTest" type="button" data-icon="send">Send test</button>
+          <span class="small muted" id="tgMsg"></span>
+        </div>
+        <div class="list-row" style="padding:0">
+          <span class="grow stack-4">
+            <span class="body">Alert when power is unplugged</span>
+            <span class="small muted">Also warns at 20% battery</span>
+          </span>
+          <label class="switch"><input type="checkbox" id="fPowerAlert" checked><span class="track"></span></label>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <details class="more">
+      <summary>
+        <span class="stack-4">
+          <span class="h3">Advanced</span>
+          <span class="small muted">Microphone, quality, relay server</span>
+        </span>
+        <span class="chev" data-icon="chevron"></span>
+      </summary>
+      <div class="stack" style="margin-top:16px">
+        <div class="list-row" style="padding:0">
+          <span class="grow stack-4">
+            <span class="body">Microphone</span>
+            <span class="small muted">Lets you listen in from the viewer</span>
+          </span>
+          <label class="switch"><input type="checkbox" id="fMic" checked><span class="track"></span></label>
+        </div>
+        <div class="field">
+          <span class="label">Starting quality</span>
+          <div class="segmented" id="fQuality">
+            <button type="button" data-q="low">Low</button>
+            <button type="button" data-q="med">Medium</button>
+            <button type="button" data-q="high">High</button>
+          </div>
+          <span class="hint" id="qualityHint"></span>
+        </div>
+        <div class="field">
+          <label class="label" for="fIce">Relay (TURN) servers, optional</label>
+          <textarea id="fIce" spellcheck="false" placeholder='[{"urls":"turn:…","username":"…","credential":"…"}]'></textarea>
+          <span class="hint">Only needed if the viewer can't connect on mobile data. Paste the ICE servers array from a TURN provider such as Metered or Cloudflare. It's shared with your viewer through the pairing QR.</span>
+          <span class="error" id="iceErr"></span>
+        </div>
+        <button class="btn sm ghost" id="btnResetRoom" type="button" hidden>Unpair all viewers</button>
+      </div>
+    </details>
+  </section>
+
+  <span class="error" id="setupErr"></span>
+  <button class="btn primary block" id="btnSave" type="button">Save and start camera</button>
+</main>
+
+<!-- ================= RUNNING ================= -->
+<main class="app" id="runView" hidden>
+  <div class="topbar">
+    <a class="icon-btn plain" href="index.html" aria-label="Back" data-icon="back"></a>
+    <span class="grow stack-4" style="gap:0">
+      <span class="title truncate" id="camName">Camera</span>
+    </span>
+    <span class="pill" id="netPill"><span class="dot" id="netDot"></span><span id="netText">Starting</span></span>
+  </div>
+
+  <div class="stage" id="stage">
+    <video id="preview" playsinline autoplay muted></video>
+    <div class="corner tl"><span class="glass-chip mono" id="clockChip">--:--:--</span></div>
+    <div class="corner tr"><span class="glass-chip" id="viewChip" hidden><span data-icon="eye" data-size="14"></span><span id="viewCount">0</span></span></div>
+    <div class="corner bl"><span class="glass-chip" id="talkChip" hidden><span data-icon="mic" data-size="14"></span>Viewer talking</span></div>
+    <div class="overlay" id="camOverlay" hidden>
+      <span class="body" id="camOverlayText">Starting camera…</span>
+      <button class="btn sm primary" id="btnRetryCam" hidden>Try again</button>
+    </div>
+  </div>
+
+  <div class="card tight" id="soundBanner" hidden>
+    <div class="row between">
+      <span class="small">Tap to let viewers talk through this phone's speaker.</span>
+      <button class="btn sm primary" id="btnEnableSound">Enable</button>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="list">
+      <div class="list-row">
+        <span class="icon-tile" data-icon="motion"></span>
+        <span class="grow stack-4">
+          <span class="body">Motion detection</span>
+          <span class="small muted" id="motionText">Watching</span>
+        </span>
+        <label class="switch"><input type="checkbox" id="armSwitch"><span class="track"></span></label>
+      </div>
+      <div class="list-row">
+        <span class="icon-tile" data-icon="send"></span>
+        <span class="grow stack-4">
+          <span class="body">Telegram alerts</span>
+          <span class="small muted" id="tgText">Not set up</span>
+        </span>
+      </div>
+      <div class="list-row">
+        <span class="icon-tile" data-icon="power"></span>
+        <span class="grow stack-4">
+          <span class="body">Power</span>
+          <span class="small muted" id="powerText">Unknown</span>
+        </span>
+        <span class="small muted tnum" id="uptimeText"></span>
+      </div>
+    </div>
+  </section>
+
+  <div class="row-8">
+    <button class="btn primary grow" id="btnPair" data-icon="qr">Pair a phone</button>
+    <button class="btn" id="btnDim" data-icon="moon">Dim</button>
+    <button class="icon-btn" id="btnSettings" aria-label="Settings" data-icon="sliders" style="width:48px;height:48px"></button>
+  </div>
+
+  <section class="stack-8" id="eventsWrap" hidden>
+    <span class="eyebrow">Recent motion</span>
+    <div class="strip" id="events"></div>
+  </section>
+
+  <section class="card">
+    <span class="eyebrow">Keep it running</span>
+    <ol class="steps">
+      <li>Keep this phone <b>plugged in</b> and this page <b>open on screen</b>. Android pauses the camera if you switch apps.</li>
+      <li>Tap <b>Dim</b> to black out the screen. The camera keeps recording.</li>
+      <li id="tipAwake">For best results, turn on <b>Developer options → Stay awake</b> so the screen never sleeps while charging.</li>
+    </ol>
+  </section>
+</main>
+
+<!-- pair sheet -->
+<div class="sheet" id="pairSheet" hidden>
+  <div class="sheet-backdrop" data-close="pairSheet"></div>
+  <div class="sheet-panel">
+    <div class="row between">
+      <span class="title">Pair a phone</span>
+      <button class="icon-btn" data-close="pairSheet" aria-label="Close" data-icon="close"></button>
+    </div>
+    <p class="small muted">Scan this with your main phone's camera, then enter the PIN. The PIN isn't in the code.</p>
+    <div class="qr-box" id="qrBox"></div>
+    <div class="code-line" id="pairLink"></div>
+    <button class="btn ghost block" id="btnCopyLink" data-icon="copy">Copy link</button>
+  </div>
+</div>
+
+<!-- dim overlay -->
+<div class="dim" id="dim" hidden>
+  <div class="drift" id="drift">
+    <span class="mono" id="dimClock">--:--</span>
+    <span id="dimInfo">Recording · tap to wake</span>
+  </div>
+</div>
+
+<script src="lib/peerjs.min.js"></script>
+<script src="lib/qrcode.min.js"></script>
+<script src="js/common.js"></script>
+<script src="js/camera.js"></script>
+</body>
+</html>
