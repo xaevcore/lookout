@@ -7,7 +7,7 @@
 
   var DEFAULTS = {
     name: 'Camera', pin: '', room: '', tgToken: '', tgChat: '', powerAlert: true,
-    mic: true, quality: 'med', ice: null, armed: true, sensitivity: 5, facing: 'environment', cooldown: 60
+    mic: true, quality: 'med', ice: null, armed: false, sensitivity: 5, facing: 'environment', cooldown: 60
   };
   function withDefaults(c) {
     var o = {}, k;
@@ -980,7 +980,7 @@
   }
 
   function renderMotionText() {
-    var t = cfg.armed ? 'Watching · sensitivity ' + cfg.sensitivity : 'Off';
+    var t = cfg.armed ? 'Watching · sensitivity ' + cfg.sensitivity : 'Off · turn on when you\'re away';
     if (cfg.armed && events.length) t += ' · last ' + L.ago(events[0].t);
     $('#motionText').textContent = t;
   }
