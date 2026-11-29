@@ -246,7 +246,12 @@
     }
     setPill('warn', 'Connecting');
     overlay('busy', retryCount ? 'Reconnecting…' : 'Connecting…', '');
-    var p = new Peer({ config: { iceServers: L.iceServers(cur.ice) }, debug: 1 });
+    connectTimer = setTimeout(function () { if (g === gen && !mediaUp) fail(authed ? 'ice' : 'timeout'); }, 30000);
+    L.getIce(cur.ice).then(function (ice) { if (g === gen) startPeerConn(g, ice); });
+  }
+
+  function startPeerConn(g, ice) {
+    var p = new Peer({ config: L.rtcConfig(ice), debug: 1 });
     peer = p;
     p.on('open', function () {
       if (g !== gen) return;
@@ -275,7 +280,6 @@
       if (g !== gen || mediaUp) return;
       try { p.reconnect(); } catch (e) {}
     });
-    connectTimer = setTimeout(function () { if (g === gen && !mediaUp) fail(authed ? 'ice' : 'timeout'); }, 25000);
   }
 
   function fail(reason) {
@@ -285,7 +289,8 @@
     gen++;
     var delay = Math.min(30000, 2000 * Math.pow(1.5, retryCount));
     retryCount++;
-    var hasRelay = cur.ice && cur.ice.length;
+    var siteCfg = window.LOOKOUT_CONFIG || {};
+    var hasRelay = (cur.ice && cur.ice.length) || !!siteCfg.meteredKey;
     var title, text, auto = true;
     if (reason === 'offline') {
       title = 'Camera is offline';

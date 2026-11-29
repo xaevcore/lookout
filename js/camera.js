@@ -465,12 +465,32 @@
   // =====================================================================
   // Peer / signalling
   // =====================================================================
+  var peerToken = 0, peerStarting = false;
   function startPeer() {
     clearTimeout(reconnTimer); reconnTimer = null;
     if (peer) { try { peer.destroy(); } catch (e) {} }
+    peer = null;
     eachViewer(dropViewer, true);
     setNet('connecting');
-    var p = new Peer(L.PEER_PREFIX + cfg.room, { config: { iceServers: L.iceServers(cfg.ice) }, debug: 1 });
+    var token = ++peerToken;
+    peerStarting = true;
+    L.getIce(cfg.ice).then(function (ice) {
+      if (token !== peerToken) return;
+      peerStarting = false;
+      if (state.running) createPeer(ice);
+    });
+  }
+
+  // Keep relay credentials fresh on a camera that runs for days.
+  setInterval(function () {
+    if (!peer || !cfg) return;
+    L.getIce(cfg.ice).then(function (ice) {
+      if (peer && peer.options && peer.options.config) peer.options.config.iceServers = ice;
+    });
+  }, 1800000);
+
+  function createPeer(ice) {
+    var p = new Peer(L.PEER_PREFIX + cfg.room, { config: L.rtcConfig(ice), debug: 1 });
     peer = p;
     p.on('open', function () {
       if (p !== peer) return;
@@ -510,7 +530,7 @@
 
   // Watchdog: recover from anything the events above missed.
   setInterval(function () {
-    if (!state.running || !cfg) return;
+    if (!state.running || !cfg || peerStarting) return;
     if (!peer || peer.destroyed) scheduleReconnect(1000);
     else if (peer.disconnected) scheduleReconnect(1000);
     var now = Date.now();

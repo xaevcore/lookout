@@ -83,6 +83,37 @@
     return (custom && custom.length) ? DEFAULT_ICE.concat(custom) : DEFAULT_ICE.slice();
   }
 
+  // Fetch relay (TURN) servers from Metered if configured; cached for 30 minutes.
+  var relayCache = null, relayCacheAt = 0;
+  function fetchRelay() {
+    var c = window.LOOKOUT_CONFIG || {};
+    if (!c.meteredApp || !c.meteredKey) return Promise.resolve([]);
+    if (relayCache && Date.now() - relayCacheAt < 1800000) return Promise.resolve(relayCache);
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
+    var url = 'https://' + c.meteredApp + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(c.meteredKey);
+    return fetch(url, { signal: ctrl ? ctrl.signal : undefined }).then(function (r) { return r.json(); }).then(function (list) {
+      clearTimeout(timer);
+      if (!Array.isArray(list)) throw new Error('bad relay response');
+      relayCache = list.filter(function (s) { return s && s.urls; });
+      relayCacheAt = Date.now();
+      return relayCache;
+    }).catch(function (e) {
+      clearTimeout(timer);
+      console.warn('[relay] unavailable', e && e.message);
+      return relayCache || [];
+    });
+  }
+  // Full ICE list: public STUN + Metered relay + any servers pasted on the camera.
+  function getIce(custom) {
+    return fetchRelay().then(function (relay) { return iceServers((custom || []).concat(relay)); });
+  }
+  function rtcConfig(ice) {
+    var cfg = { iceServers: ice };
+    if (/[?&]relay=1/.test(location.search)) cfg.iceTransportPolicy = 'relay'; // test mode: relay only
+    return cfg;
+  }
+
   function parseIce(text) {
     text = (text || '').trim();
     if (!text) return { ok: true, value: null };
@@ -240,6 +271,7 @@
     PEER_PREFIX: PEER_PREFIX, DEFAULT_ICE: DEFAULT_ICE, QUALITY: QUALITY, mbPerHour: mbPerHour,
     load: load, save: save, randomId: randomId, sha256hex: sha256hex, pinProof: pinProof,
     encodeObj: encodeObj, decodeObj: decodeObj, pairLink: pairLink, iceServers: iceServers, parseIce: parseIce,
+    getIce: getIce, rtcConfig: rtcConfig,
     clock: clock, stamp: stamp, fileStamp: fileStamp, ago: ago, duration: duration, sleep: sleep,
     $: $, $$: $$, esc: esc, toast: toast, copyText: copyText, openSheet: openSheet, closeSheet: closeSheet,
     icon: icon, hydrateIcons: hydrateIcons
